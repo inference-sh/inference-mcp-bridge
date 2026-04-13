@@ -1,27 +1,153 @@
-use zed_extension_api as zed;
+use std::fs;
 
-#[derive(Default)]
-struct InferenceExtension;
+use schemars::JsonSchema;
+use serde::Deserialize;
+use zed::settings::ContextServerSettings;
+use zed_extension_api::{
+    self as zed, serde_json, Command, ContextServerConfiguration, ContextServerId, Project, Result,
+};
+
+const REPO_NAME: &str = "inference-sh/zed-inference-mcp";
+const BINARY_NAME: &str = "inference-mcp-bridge";
+
+#[derive(Debug, Deserialize, JsonSchema)]
+struct InferenceSettings {
+    api_key: String,
+}
+
+struct InferenceExtension {
+    cached_binary_path: Option<String>,
+}
+
+impl InferenceExtension {
+    fn bridge_binary_path(&mut self) -> Result<String> {
+        if let Some(path) = &self.cached_binary_path {
+            if fs::metadata(path).map_or(false, |stat| stat.is_file()) {
+                return Ok(path.clone());
+            }
+        }
+
+        let release = zed::latest_github_release(
+            REPO_NAME,
+            zed::GithubReleaseOptions {
+                require_assets: true,
+                pre_release: false,
+            },
+        )?;
+
+        let (platform, arch) = zed::current_platform();
+        let asset_name = format!(
+            "{BINARY_NAME}_{os}_{arch}.{ext}",
+            arch = match arch {
+                zed::Architecture::Aarch64 => "arm64",
+                zed::Architecture::X86 => "i386",
+                zed::Architecture::X8664 => "x86_64",
+            },
+            os = match platform {
+                zed::Os::Mac => "Darwin",
+                zed::Os::Linux => "Linux",
+                zed::Os::Windows => "Windows",
+            },
+            ext = match platform {
+                zed::Os::Mac | zed::Os::Linux => "tar.gz",
+                zed::Os::Windows => "zip",
+            }
+        );
+
+        let asset = release
+            .assets
+            .iter()
+            .find(|asset| asset.name == asset_name)
+            .ok_or_else(|| format!("no asset found matching {:?}", asset_name))?;
+
+        let version_dir = format!("{BINARY_NAME}-{}", release.version);
+        fs::create_dir_all(&version_dir)
+            .map_err(|err| format!("failed to create directory '{version_dir}': {err}"))?;
+
+        let binary_path = format!(
+            "{version_dir}/{BINARY_NAME}{suffix}",
+            suffix = match platform {
+                zed::Os::Windows => ".exe",
+                _ => "",
+            }
+        );
+
+        if !fs::metadata(&binary_path).map_or(false, |stat| stat.is_file()) {
+            let file_kind = match platform {
+                zed::Os::Mac | zed::Os::Linux => zed::DownloadedFileType::GzipTar,
+                zed::Os::Windows => zed::DownloadedFileType::Zip,
+            };
+
+            zed::download_file(&asset.download_url, &version_dir, file_kind)
+                .map_err(|e| format!("failed to download file: {e}"))?;
+
+            zed::make_file_executable(&binary_path)?;
+
+            // Remove old versions
+            let entries =
+                fs::read_dir(".").map_err(|e| format!("failed to list working directory {e}"))?;
+            for entry in entries {
+                let entry = entry.map_err(|e| format!("failed to load directory entry {e}"))?;
+                if entry.file_name().to_str() != Some(&version_dir) {
+                    fs::remove_dir_all(entry.path()).ok();
+                }
+            }
+        }
+
+        self.cached_binary_path = Some(binary_path.clone());
+        Ok(binary_path)
+    }
+}
 
 impl zed::Extension for InferenceExtension {
     fn new() -> Self {
-        Self
+        Self {
+            cached_binary_path: None,
+        }
     }
 
     fn context_server_command(
         &mut self,
-        _context_server_id: &zed::ContextServerId,
-        _project: &zed::Project,
-    ) -> zed::Result<zed::Command> {
-        Ok(zed::Command {
-            command: "npx".to_string(),
-            args: vec![
-                "-y".to_string(),
-                "mcp-remote".to_string(),
-                "https://api.inference.sh/mcp".to_string(),
-            ],
-            env: vec![],
+        _context_server_id: &ContextServerId,
+        project: &Project,
+    ) -> Result<Command> {
+        let settings = ContextServerSettings::for_project("inference-sh", project)?;
+
+        let Some(settings) = settings.settings else {
+            return Err(
+                "missing `api_key` setting. Click Configure to set up your inference.sh API key."
+                    .into(),
+            );
+        };
+
+        let settings: InferenceSettings =
+            serde_json::from_value(settings).map_err(|e| e.to_string())?;
+
+        Ok(Command {
+            command: self.bridge_binary_path()?,
+            args: vec![],
+            env: vec![("INFERENCE_API_KEY".into(), settings.api_key)],
         })
+    }
+
+    fn context_server_configuration(
+        &mut self,
+        _context_server_id: &ContextServerId,
+        _project: &Project,
+    ) -> Result<Option<ContextServerConfiguration>> {
+        let installation_instructions =
+            include_str!("../configuration/installation_instructions.md").to_string();
+        let default_settings =
+            include_str!("../configuration/default_settings.jsonc").to_string();
+        let settings_schema =
+            serde_json::to_string(&schemars::schema_for!(InferenceSettings))
+                .map_err(|e| e.to_string())?;
+
+        Ok(Some(ContextServerConfiguration {
+            installation_instructions,
+            default_settings,
+            settings_schema,
+        }))
     }
 }
 

@@ -1,6 +1,6 @@
 id = "inference-sh"
 name = "inference.sh"
-description = "Run 150+ AI apps — image, video, audio, LLMs, 3D and more"
+description = "Run 250+ AI apps — image, video, audio, LLMs, 3D and more"
 version = "0.0.1"
 schema_version = 1
 authors = ["inference.sh <hello@inference.sh>"]
