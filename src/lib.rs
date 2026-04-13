@@ -4,6 +4,10 @@ use zed_extension_api as zed;
 struct InferenceExtension;
 
 impl zed::Extension for InferenceExtension {
+    fn new() -> Self {
+        Self
+    }
+
     fn context_server_command(
         &mut self,
         _context_server_id: &zed::ContextServerId,
