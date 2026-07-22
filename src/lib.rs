@@ -7,7 +7,7 @@ use zed_extension_api::{
     self as zed, serde_json, Command, ContextServerConfiguration, ContextServerId, Project, Result,
 };
 
-const REPO_NAME: &str = "inference-sh/zed-inference-mcp";
+const REPO_NAME: &str = "inference-sh/inference-mcp-bridge";
 const BINARY_NAME: &str = "inference-mcp-bridge";
 
 #[derive(Debug, Deserialize, JsonSchema)]

@@ -1,10 +1,10 @@
 id = "inference-sh"
 name = "inference.sh"
-description = "Run 250+ AI apps — image, video, audio, LLMs, 3D and more"
-version = "0.0.1"
+description = "Run AI apps on inference.sh — image generation, video, audio, LLMs, and more"
+version = "0.0.2"
 schema_version = 1
 authors = ["inference.sh <hello@inference.sh>"]
-repository = "https://github.com/inference-sh/zed-inference-mcp"
+repository = "https://github.com/inference-sh/inference-mcp-bridge"
 
 [context_servers.inference-sh]
 name = "inference.sh"

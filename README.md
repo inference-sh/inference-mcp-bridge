@@ -1,57 +1,112 @@
-# inference.sh for Zed
+# inference-mcp-bridge
 
-A [Zed](https://zed.dev) extension that adds [inference.sh](https://inference.sh) as an MCP context server. Run 250+ AI apps — image, video, audio, LLMs, 3D and more — directly from Zed's Agent panel.
+A lightweight bridge that connects any stdio-based MCP client to [inference.sh](https://inference.sh). One binary, no runtime dependencies.
 
-## Installation
+Agents and editors that speak MCP over stdio can use this bridge to run AI apps on inference.sh — image generation, video, audio, LLMs, code, search, and more.
 
-1. Open Zed and go to **Extensions** (Cmd+Shift+X)
-2. Search for "inference.sh" and click **Install**
-3. Click **Configure** on the extension
-4. Enter your API key and click **Configure Server**
+## How it works
 
-To get an API key, sign up at [inference.sh](https://app.inference.sh) and create one in [settings](https://app.inference.sh/settings/keys).
+```
+┌────────────┐   stdio    ┌──────────────────────┐   HTTPS    ┌──────────────┐
+│ MCP client │ ─────────► │ inference-mcp-bridge  │ ────────► │ inference.sh │
+│ (any)      │ ◄───────── │                       │ ◄──────── │ MCP server   │
+└────────────┘  JSON-RPC  └──────────────────────┘  JSON-RPC  └──────────────┘
+```
 
-## Configuration
+The bridge reads JSON-RPC from stdin, forwards it to inference.sh's Streamable HTTP MCP endpoint, and writes the response to stdout. Handles both single JSON responses and SSE streams.
 
-The extension is configured through Zed's settings. You can also manually add the following to your Zed `settings.json` (Cmd+,):
+## Install
+
+Download the latest binary for your platform from [releases](https://github.com/inference-sh/inference-mcp-bridge/releases/latest), or build from source:
+
+```bash
+cargo build --release --manifest-path bridge/Cargo.toml
+```
+
+## Usage
+
+```bash
+export INFERENCE_API_KEY="your-api-key"
+inference-mcp-bridge
+```
+
+Get an API key at [inference.sh/settings/keys](https://app.inference.sh/settings/keys).
+
+| Variable | Default | Description |
+|----------|---------|-------------|
+| `INFERENCE_API_KEY` | (required) | Your inference.sh API key |
+| `INFERENCE_API_URL` | `https://api.inference.sh` | API base URL |
+
+## Client setup
+
+### Buzz
+
+Wire the bridge as an MCP server for [Buzz](https://github.com/block/buzz) agents:
+
+```bash
+export BUZZ_PRIVATE_KEY="nsec1..."
+export BUZZ_ACP_MCP_COMMAND="inference-mcp-bridge"
+export INFERENCE_API_KEY="your-api-key"
+
+buzz-acp
+```
+
+### Claude Code
+
+Add to your `.claude/settings.json`:
 
 ```json
-"context_servers": {
-  "inference-sh": {
-    "settings": {
-      "api_key": "your-api-key"
+{
+  "mcpServers": {
+    "inference-sh": {
+      "command": "inference-mcp-bridge",
+      "env": {
+        "INFERENCE_API_KEY": "your-api-key"
+      }
     }
   }
 }
 ```
 
-## How it works
+### Zed
 
-This extension registers an MCP context server that connects to inference.sh's API. It includes a lightweight native bridge binary that translates between Zed's stdio-based MCP transport and inference.sh's HTTP API.
+Install the **inference.sh** extension from Zed's extension marketplace (Cmd+Shift+X). It downloads the bridge binary automatically and handles configuration through the UI.
 
-On first use, the extension automatically downloads the correct bridge binary for your platform from GitHub releases. No Node.js or other runtime dependencies required.
+Or configure manually in Zed `settings.json` (Cmd+,):
+
+```json
+{
+  "context_servers": {
+    "inference-sh": {
+      "settings": {
+        "api_key": "your-api-key"
+      }
+    }
+  }
+}
+```
+
+### Any stdio MCP client
+
+Point your client at the `inference-mcp-bridge` binary with `INFERENCE_API_KEY` in the environment. Standard MCP JSON-RPC over stdio — no client-specific integration needed.
+
+## Available tools
+
+The bridge exposes all tools from the inference.sh MCP server:
+
+| Tool | Description |
+|------|-------------|
+| `app_list` | Search and filter available apps |
+| `app_get` | Get app details and input schema |
+| `app_run` | Run an app and stream progress until completion |
+| `task_get` | Check task status and output |
+| `task_list` | List tasks with status filter |
+| `task_cancel` | Cancel a running task |
+| `knowledge_*` | Manage knowledge entries |
+| `skill_*` | Use and manage skills |
+| `mcp_*` | Connect to and call tools on other MCP servers |
 
 ## Development
-
-### Prerequisites
-
-- [Rust](https://rustup.rs/) (must be installed via rustup)
-- `wasm32-wasip1` target: `rustup target add wasm32-wasip1`
-
-### Project structure
-
-```
-├── src/lib.rs              # Zed extension (compiled to WASM)
-├── bridge/src/main.rs      # MCP bridge binary (compiled natively)
-├── configuration/          # Setup UI shown in Zed
-└── .github/workflows/      # CI to build & release bridge binaries
-```
-
-### Building the extension
-
-```bash
-cargo build --target wasm32-wasip1
-```
 
 ### Building the bridge
 
@@ -59,28 +114,33 @@ cargo build --target wasm32-wasip1
 cargo build --release --manifest-path bridge/Cargo.toml
 ```
 
-### Testing locally
+### Building the Zed extension
 
-1. Build the bridge and create a local release-like structure
-2. Open Zed, run **zed: install dev extension**, select this directory
-3. Click **Configure** and enter your API key
+```bash
+rustup target add wasm32-wasip1
+cargo build --target wasm32-wasip1
+```
+
+### Project structure
+
+```
+├── bridge/                 # Stdio-to-HTTP bridge binary (Rust, native)
+│   ├── Cargo.toml
+│   └── src/main.rs
+├── src/lib.rs              # Zed extension (Rust, compiled to WASM)
+├── extension.toml          # Zed extension manifest
+├── configuration/          # Zed extension setup UI
+└── .github/workflows/      # CI: builds bridge for all platforms on tag
+```
 
 ### Releasing
 
-Tag a version to trigger the release workflow:
+Tag a version to build the bridge for all platforms and create a GitHub release:
 
 ```bash
-git tag v0.1.0
-git push origin v0.1.0
+git tag v0.2.0
+git push origin v0.2.0
 ```
-
-This builds the bridge for all platforms and creates a GitHub release with the assets.
-
-### Debugging
-
-Check Zed's log for errors:
-- Open the command palette and run **zed: open log**
-- Look for `inference-sh` or `context_server` entries
 
 ## License
 
