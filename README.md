@@ -8,8 +8,8 @@ Agents and editors that speak MCP over stdio can use this bridge to run AI apps 
 
 ```
 ┌────────────┐   stdio    ┌──────────────────────┐   HTTPS    ┌──────────────┐
-│ MCP client │ ─────────► │ inference-mcp-bridge  │ ────────► │ inference.sh │
-│ (any)      │ ◄───────── │                       │ ◄──────── │ MCP server   │
+│ MCP client │ ─────────► │ inference-mcp-bridge │ ────────►  │ inference.sh │
+│ (any)      │ ◄───────── │                      │ ◄────────  │ MCP server   │
 └────────────┘  JSON-RPC  └──────────────────────┘  JSON-RPC  └──────────────┘
 ```
 
